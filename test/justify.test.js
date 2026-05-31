@@ -170,6 +170,17 @@ function finish() {
   ok(!/ـ/.test(bare), 'justifyLine returns the bare line when it already meets the target (no leftover tatweels)');
 }());
 
+(function testJustifyLineFillsWideColumnBeyondOneTatweelPerChar() {
+  var ctx = { measureText: function (s) { return { width: s.replace(/\s/g, '').length * 10 }; } };
+  var line = 'هل مظهر ذي العرش سوى صنو الرسول';
+  var cap = line.replace(/\s/g, '').length;
+  var target = cap * 10 * 3; // wide column: 3× the natural width
+  var out = AshaarJustify.justifyLine(line, target, ctx, { targetFill: 1 });
+  var tw = (out.match(/ـ/g) || []).length;
+  ok(tw > cap, 'adds more than one tatweel per character to fill a wide column');
+  eq(ctx.measureText(out).width, target, 'fills a wide column to the target');
+}());
+
 function deepEq(actual, expected, desc) {
   ok(JSON.stringify(actual) === JSON.stringify(expected), desc);
 }
