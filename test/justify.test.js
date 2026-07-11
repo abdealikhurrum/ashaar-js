@@ -185,4 +185,59 @@ function deepEq(actual, expected, desc) {
   ok(JSON.stringify(actual) === JSON.stringify(expected), desc);
 }
 
+// ── justifyRunsConcentrated: budget + em-cap + maxPositions ──────────────────
+(function () {
+  var assert = require('assert');
+  var J = require('../ashaar-justify');
+  // measure: every char (incl. tatweel U+0640) is 10px wide.
+  function mk(text, fontSize) {
+    return { text: text, fontSize: fontSize || 12, measure: function (s) { return s.length * 10; } };
+  }
+  var WORD = 'ببب ببب';                 // 7 chars → natural 70px (see Step 1)
+  var natural = 70;
+
+  // (a) natural already >= target → no-op
+  var r0 = J.justifyRunsConcentrated([mk(WORD)], 50, {});
+  assert.strictEqual(r0.positionsUsed, 0, 'no-op when natural>=target');
+  assert.strictEqual(r0.achievedPx, natural);
+  assert.strictEqual(r0.runs[0].text, WORD);
+
+  // (b) concentration: a large per-position cap lets ONE best slot absorb the whole budget.
+  //     fontSize 12, perPositionEm 5 → capPx = 5*12*96/72 = 80px (up to 8 tatweels/pos).
+  //     target 100 → +30px → 3 tatweels, all on the first slot.
+  var rc = J.justifyRunsConcentrated([mk(WORD)], 100, { perPositionEm: 5 });
+  assert.strictEqual(rc.positionsUsed, 1, 'concentrates onto one position');
+  assert.strictEqual(rc.achievedPx, 100);
+  assert.strictEqual((rc.runs[0].text.match(/ـ/g) || []).length, 3, '3 tatweels total');
+
+  // (c) small em-cap forces spread across positions (1 tatweel each).
+  //     perPositionEm 0.5 → capPx = 0.5*12*96/72 = 8px < 10px → each position caps at 1.
+  var rs = J.justifyRunsConcentrated([mk(WORD)], 100, { perPositionEm: 0.5 });
+  assert.strictEqual(rs.positionsUsed, 3, 'spreads to 3 positions under a tight em-cap');
+  assert.strictEqual(rs.achievedPx, 100);
+
+  // (d) maxPositions caps the count even if the target is unmet.
+  var rm = J.justifyRunsConcentrated([mk(WORD)], 1000, { perPositionEm: 0.5, maxPositions: 1 });
+  assert.strictEqual(rm.positionsUsed, 1, 'maxPositions=1 stops after one position');
+  assert.strictEqual(rm.achievedPx, 80, 'one 10px tatweel added → 80px');
+  assert.ok(rm.achievedPx < 1000, 'accepts short when capped');
+
+  // (e) achievedPx equals the measured width of the returned runs.
+  var measured = rc.runs.reduce(function (a, r) { return a + r.text.length * 10; }, 0);
+  assert.strictEqual(rc.achievedPx, measured, 'achievedPx matches measured width');
+
+  // (f) zero-width tatweels (measure ignores U+0640) → no progress, no infinite loop.
+  var rz = J.justifyRunsConcentrated(
+    [{ text: WORD, fontSize: 12, measure: function (s) { return s.replace(/ـ/g, '').length * 10; } }],
+    1000, { perPositionEm: 5 });
+  assert.strictEqual(rz.positionsUsed, 0, 'abandons positions that add no width');
+  assert.strictEqual(rz.achievedPx, natural);
+  assert.strictEqual((rz.runs[0].text.match(/ـ/g) || []).length, 0);
+
+  // (g) missing measure throws.
+  assert.throws(function () { J.justifyRunsConcentrated([{ text: WORD }], 100, {}); }, TypeError);
+
+  console.log('justifyRunsConcentrated tests passed');
+})();
+
 finish();
